@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Collect one DOU edition and write its SNAS clipping.
 
-Runs scrape.py, save_articles.py and clipping.py in order. A date without any
-published article (weekends, holidays) is not an error: no clipping is written.
+Runs scrape.py, save_articles.py and clipping.py in order. When the DOU portal fails and an INLABS
+account is set (INLABS_EMAIL, INLABS_PASSWORD), inlabs.py collects the edition instead of the first two.
+A date without any published article (weekends, holidays) is not an error: no clipping is written.
 A failed download is an error, so the scheduled run shows up as failed.
 """
 
@@ -35,6 +36,29 @@ def no_edition_warning(day):
     return f'{dates.name(day)}: no DOU articles on a weekday; check whether it was a holiday or the site changed'
 
 
+def inlabs_configured():
+    return bool(os.environ.get('INLABS_EMAIL') and os.environ.get('INLABS_PASSWORD'))
+
+
+def collect(day, data_dir):
+    """Write the day index from the DOU portal, or from INLABS when the portal fails; returns the source used.
+
+    The portal comes first because the manual clippings cite its links and ids. When it works again, a later
+    run replaces an INLABS index, and the texts saved from INLABS are removed so that no stale act is left.
+    """
+    try:
+        run('scrape.py', '--date', day, '--output-dir', str(data_dir))
+    except subprocess.CalledProcessError:
+        if not inlabs_configured():
+            raise
+        print('::warning::The DOU portal failed; collecting the edition from INLABS')
+        run('inlabs.py', '--date', day, '--output-dir', str(data_dir))
+        return 'inlabs'
+    for stale in (data_dir / day).glob('inlabs-*.md'):
+        stale.unlink()
+    return 'portal'
+
+
 def selected_count(clipping_path):
     """Number of acts in a clipping written by clipping.py: each one is a paragraph starting with its link."""
     return sum(line.startswith('[') for line in clipping_path.read_text(encoding='utf-8').splitlines())
@@ -64,10 +88,10 @@ def main():
     parser.add_argument('--output-dir', type=Path, default=Path('clipping-novo'))
     args = parser.parse_args()
     day = dates.name(args.date)
-    run('scrape.py', '--date', day, '--output-dir', str(args.data_dir))
+    source = collect(day, args.data_dir)
     index_path = args.data_dir / f'{day}.json'
     index = json.loads(index_path.read_text(encoding='utf-8'))
-    summary = [f'## Clipping {day}', '', f'- Atos na edição: {index["count"]}']
+    summary = [f'## Clipping {day}', '', f'- Fonte: {source}', f'- Atos na edição: {index["count"]}']
     if index['count'] == 0:
         print(f'{day}: no DOU edition published; no clipping written')
         warning = no_edition_warning(args.date)
@@ -78,7 +102,9 @@ def main():
             write_output('warning', warning)
         write_summary([*summary, '- Sem edição publicada; nenhum clipping gravado.'])
         return
-    run('save_articles.py', str(index_path), '--output-dir', str(args.data_dir))
+    if source == 'portal':
+        # inlabs.py already saved the texts, from the same download as the index.
+        run('save_articles.py', str(index_path), '--output-dir', str(args.data_dir))
     run('clipping.py', day, '--data-dir', str(args.data_dir), '--output-dir', str(args.output_dir))
     selected = selected_count(args.output_dir / f'{day}.md')
     write_summary([*summary, f'- Atos do MDS: {len(index["articles"])}', f'- Atos no clipping: {selected}'])

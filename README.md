@@ -15,7 +15,7 @@ O GitHub pode atrasar execuções agendadas em alguns minutos. Edições extras 
 
 Cada execução, com os scripts de `scripts/`:
 
-1. coleta o índice da edição do dia (`scrape.py`);
+1. coleta o índice da edição do dia (`scrape.py`; se o site do DOU falhar, `inlabs.py`, que já grava também o texto dos atos);
 2. baixa o texto dos atos do MDS (`save_articles.py`);
 3. grava o email do clipping em `clipping-novo/DD-MM-AAAA.md` (`clipping.py`);
 4. faz commit dos atos coletados e do clipping;
@@ -24,7 +24,7 @@ Cada execução, com os scripts de `scripts/`:
 
 `daily.py` executa os três primeiros passos. Em datas sem edição, como fins de semana e feriados, ele não grava clipping, e a execução termina sem erro. Num dia útil sem edição, a execução também termina sem erro, mas abre a issue “Dia útil sem atos no DOU”, porque o mesmo resultado apareceria se o site do DOU mudasse e a coleta deixasse de achar os atos. Se foi feriado ou ponto facultativo, basta fechar a issue. O resumo da execução, na página do workflow, mostra quantos atos a edição teve, quantos são do MDS e quantos entraram no clipping.
 
-Quando o site do DOU falha, cada download é repetido algumas vezes em cerca de 30 segundos. Se ainda assim a coleta falhar, o workflow espera 10 minutos e roda `daily.py` de novo, até três tentativas. Os atos já baixados não são baixados de novo. Se as três tentativas falharem, a execução falha.
+Quando o site do DOU falha, cada download é repetido algumas vezes em cerca de 30 segundos. Se ainda assim o índice não vier, `daily.py` coleta a edição pelo [INLABS](https://inlabs.in.gov.br/), o serviço de dados abertos da Imprensa Nacional (`inlabs.py`), que entrega em XML os mesmos atos com o texto integral. Os atos vindos do INLABS têm outro identificador e apontam para a página do ato no PDF do DOU (`pesquisa.in.gov.br`), porque as páginas dos atos no portal também ficam fora do ar. Quando o portal volta, a execução seguinte da mesma data substitui o índice do INLABS pelo do portal. Para usar o INLABS, configure a conta como descrito em “Configuração no GitHub”. Se ainda assim a coleta falhar, o workflow espera 10 minutos e roda `daily.py` de novo, até três tentativas. Os atos já baixados não são baixados de novo. Se as três tentativas falharem, a execução falha.
 
 Quando uma execução falha, o workflow abre a issue “Falha no clipping diário”, com o link da execução. Assim, toda a organização fica sabendo, e não só quem configurou o agendamento, que é a única pessoa que o GitHub avisa por email. Enquanto a issue estiver aberta, as novas falhas viram comentários nela. Depois de corrigir, rode o workflow à mão e feche a issue.
 
@@ -76,7 +76,8 @@ Se um clipping manual citar um ato de fora do MDS publicado depois de 12/11/2026
 
 1. Crie o repositório no GitHub e envie este conteúdo.
 2. Em **Settings → Pages**, escolha **GitHub Actions** em **Source**.
-3. Em **Actions → Clipping diário → Run workflow**, rode o workflow uma vez para testar. O campo de data aceita `DD-MM-AAAA`; vazio, usa a data de hoje.
+3. Em **Settings → Secrets and variables → Actions**, crie os secrets `INLABS_EMAIL` e `INLABS_PASSWORD` com uma conta do [INLABS](https://inlabs.in.gov.br/), usada quando o site do DOU falha. Sem eles, a coleta depende só do portal.
+4. Em **Actions → Clipping diário → Run workflow**, rode o workflow uma vez para testar. O campo de data aceita `DD-MM-AAAA`; vazio, usa a data de hoje.
 
 O GitHub desativa execuções agendadas depois de 60 dias sem atividade no repositório. Os commits diários dos clippings mantêm o repositório ativo.
 
@@ -87,6 +88,7 @@ Requer Python 3.12 ou superior, sem pacotes externos.
 ```bash
 python scripts/daily.py                    # edição de hoje
 python scripts/daily.py --date 05-11-2026  # outra data
+INLABS_EMAIL=... INLABS_PASSWORD=... python scripts/inlabs.py --date 05-11-2026  # só o INLABS
 python scripts/report.py                   # grava site/index.html e site/relatorio.html
 ```
 

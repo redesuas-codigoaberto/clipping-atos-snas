@@ -48,6 +48,9 @@ jobs:
         id: collect
         env:
           DATE: ${{ inputs.date }}
+          # INLABS account used when the DOU portal fails (scripts/inlabs.py); without it, daily.py only retries.
+          INLABS_EMAIL: ${{ secrets.INLABS_EMAIL }}
+          INLABS_PASSWORD: ${{ secrets.INLABS_PASSWORD }}
           ATTEMPTS: 3
           WAIT_SECONDS: 600
         run: |

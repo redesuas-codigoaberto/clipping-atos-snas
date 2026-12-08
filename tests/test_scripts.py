@@ -4,13 +4,16 @@ import argparse
 import datetime as dt
 import io
 import json
+import subprocess
 import urllib.error
+import zipfile
 
 import pytest
 
 import daily
 import dates
 import dou_fetch
+import inlabs
 from add_manual import sanitize
 from report import compare_emails, email_key, load_manual_clippings
 from save_articles import ArticleParser
@@ -156,6 +159,101 @@ def test_output_is_written_only_on_github_actions(tmp_path, monkeypatch):
     monkeypatch.setenv('GITHUB_OUTPUT', str(output))
     daily.write_output('warning', 'sem atos')
     assert output.read_text(encoding='utf-8') == 'warning=sem atos\n'
+
+
+def fake_run(monkeypatch, portal_works):
+    """Replace daily.run; returns the list of scripts it was asked to run."""
+    calls = []
+
+    def run(*args):
+        calls.append(args[0])
+        if args[0] == 'scrape.py' and not portal_works:
+            raise subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(daily, 'run', run)
+    return calls
+
+
+def test_collect_falls_back_to_inlabs_when_the_portal_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv('INLABS_EMAIL', 'a@b')
+    monkeypatch.setenv('INLABS_PASSWORD', 'x')
+    calls = fake_run(monkeypatch, portal_works=False)
+    assert daily.collect('04-12-2026', tmp_path) == 'inlabs'
+    assert calls == ['scrape.py', 'inlabs.py']
+
+
+def test_collect_fails_without_an_inlabs_account(tmp_path, monkeypatch):
+    monkeypatch.delenv('INLABS_EMAIL', raising=False)
+    fake_run(monkeypatch, portal_works=False)
+    with pytest.raises(subprocess.CalledProcessError):
+        daily.collect('04-12-2026', tmp_path)
+
+
+def test_collect_removes_inlabs_texts_once_the_portal_works(tmp_path, monkeypatch):
+    calls = fake_run(monkeypatch, portal_works=True)
+    (tmp_path / '04-12-2026').mkdir()
+    (tmp_path / '04-12-2026' / 'inlabs-1.md').write_text('x', encoding='utf-8')
+    (tmp_path / '04-12-2026' / 'portaria-n-1-123456789.md').write_text('x', encoding='utf-8')
+    assert daily.collect('04-12-2026', tmp_path) == 'portal'
+    assert calls == ['scrape.py']
+    assert [path.name for path in (tmp_path / '04-12-2026').iterdir()] == ['portaria-n-1-123456789.md']
+
+
+# --- inlabs ---
+
+INLABS_MDS = 'Ministério do Desenvolvimento e Assistência Social, Família e Combate à Fome'
+
+
+def inlabs_xml(id_materia, texto, identifica='', **attrs):
+    """One INLABS XML file, trimmed to the attributes and elements inlabs.py reads."""
+    attributes = {'idMateria': id_materia, 'pubName': 'DO1', 'pubDate': '04/12/2026', 'numberPage': '80', **attrs}
+    head = ' '.join(f'{key}="{value}"' for key, value in attributes.items())
+    return (
+        f'\ufeff<xml><article {head}><body><Identifica><![CDATA[ {identifica}]]></Identifica><Titulo />'
+        f'<Texto><![CDATA[{texto}]]></Texto></body></article></xml>'
+    )
+
+
+def inlabs_zip(files):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as package:
+        for name, content in files.items():
+            package.writestr(name, content.encode('utf-8'))
+        package.writestr('foto.jpg', b'')
+    return buffer.getvalue()
+
+
+def test_read_package_joins_split_acts_in_part_order():
+    category = f'{INLABS_MDS}/Secretaria Nacional de Assistência Social'
+    files = {
+        '515_20261204_7-10.xml': inlabs_xml('7', '<p>parte 10</p>'),
+        '515_20261204_7-2.xml': inlabs_xml('7', '<p>parte 2</p>'),
+        '515_20261204_7-1.xml': inlabs_xml(
+            '7',
+            '<p class="identifica">PORTARIA Nº 1</p><p>parte 1</p>',
+            identifica='PORTARIA Nº 1',
+            artCategory=category,
+            artType='Portaria',
+            pdfPage='http://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp?data=04/12/2026&amp;pagina=80',
+        ),
+    }
+    [(article, markup)] = inlabs.read_package(inlabs_zip(files))
+    assert markup.endswith('<p>parte 1</p><p>parte 2</p><p>parte 10</p>')
+    assert article['title'] == 'PORTARIA Nº 1'
+    assert article['urlTitle'] == 'inlabs-7'
+    assert article['hierarchyList'] == [INLABS_MDS, 'Secretaria Nacional de Assistência Social']
+    assert article['url'] == 'https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp?data=04/12/2026&pagina=80'
+    assert article['content'] == 'PORTARIA Nº 1 parte 1 parte 2 parte 10'
+
+
+def test_markdown_matches_save_articles():
+    article = {'title': 'PORTARIA Nº 1', 'url': 'u', 'pubDate': 'd', 'pubName': 'DO1', 'hierarchyStr': 'MDS'}
+    text = inlabs.markdown(article, '<p class="identifica">PORTARIA Nº 1</p><p>Art. 1º Fica.</p>')
+    assert text == (
+        '# PORTARIA Nº 1\n\nSource: u\n\nDate: d\n\nSection: DO1\n\nOrganization: MDS\n\n'
+        '## PORTARIA Nº 1\n\nArt. 1º Fica.\n'
+    )
+    assert inlabs.markdown(article, '<p></p>') is None
 
 
 # --- scrape ---
