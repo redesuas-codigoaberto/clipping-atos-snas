@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
 
       # Each request is already retried for about 30 seconds (scripts/dou_fetch.py). This loop covers DOU outages
       # that last minutes: daily.py can resume, because the articles already saved are not downloaded again.
