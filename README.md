@@ -92,7 +92,7 @@ O Worker de `worker/` só dispara o workflow; a coleta e a publicação continua
    npx wrangler deploy
    ```
 
-3. Anote aqui a data de expiração do token e quem o criou, porque o token pertence a uma conta pessoal.
+3. Anote aqui a data de expiração do token e quem o criou, porque o token pertence a uma conta pessoal. Token atual: `clipping-atos`, criado por Fernando em 14/12/2026, expira em 15/12/2027.
 
 Se o token expirar ou for revogado, o workflow não roda e nenhuma issue é aberta: a falha aparece só nos logs do Worker, no painel da Cloudflare. Quando os clippings pararem de chegar, confira os logs e, se preciso, crie outro token e repita o passo 2 (só o `secret put`).
 
