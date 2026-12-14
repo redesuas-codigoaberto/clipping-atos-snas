@@ -1,18 +1,18 @@
 name: Clipping diário
 
 on:
-  schedule:
-    # Times are UTC: 11:05 UTC = 08:05 in Brasília, after the regular edition.
-    # A few minutes past the hour avoids the start-of-hour queue on GitHub's scheduler.
-    - cron: '5 11 * * *'
-    # Backstop at 11:05 in Brasília: covers longer DOU outages and skipped scheduled runs, and picks up extra
-    # editions published in the morning. It commits only when the data or the clipping changed.
-    - cron: '5 14 * * *'
+  # Started at 08:05 and 11:05 in Brasília by the Cloudflare Worker in worker/, not by a schedule event:
+  # GitHub ran scheduled runs hours late, and a late run collected the wrong edition.
   workflow_dispatch:
     inputs:
       date:
         description: 'Data da edição (DD-MM-AAAA); vazio = hoje'
         required: false
+      run:
+        description: 'Execução: regular (8h05) ou backstop (11h05, de reserva)'
+        type: choice
+        options: [regular, backstop]
+        default: regular
 
 permissions:
   contents: write
@@ -112,7 +112,7 @@ jobs:
       # A new run comments on the open issue instead of opening another one.
       - name: Report the problem in an issue
         # The backstop run would repeat the morning's warning on every weekday holiday, so it reports only failures.
-        if: failure() || (steps.collect.outputs.warning != '' && github.event.schedule != '5 14 * * *')
+        if: failure() || (steps.collect.outputs.warning != '' && inputs.run != 'backstop')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

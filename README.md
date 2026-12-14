@@ -6,12 +6,12 @@ O clipping é gerado automaticamente. A regra procura nomes e expressões nos at
 
 ## Como funciona
 
-O workflow `.github/workflows/clipping.yml` roda duas vezes por dia, no horário de Brasília:
+O workflow `.github/workflows/clipping.yml` roda duas vezes por dia, no horário de Brasília, disparado pelo Worker `clipping-atos-snas-dispatch` da Cloudflare (pasta `worker/`):
 
 - às 8h05, depois da edição regular do DOU;
-- às 11h05, de reserva. Essa execução cobre quedas mais longas do site do DOU e execuções agendadas que o GitHub não fez, e inclui as edições extras publicadas de manhã. Ela só faz commit se os atos coletados ou o clipping mudaram. Por isso, o clipping de um dia pode mudar depois das 8h05.
+- às 11h05, de reserva. Essa execução cobre quedas mais longas do site do DOU e execuções que não aconteceram, e inclui as edições extras publicadas de manhã. Ela só faz commit se os atos coletados ou o clipping mudaram. Por isso, o clipping de um dia pode mudar depois das 8h05.
 
-O GitHub pode atrasar execuções agendadas em alguns minutos. Edições extras publicadas depois das 11h05 ficam fora do clipping. Para incluí-las, rode o workflow à mão (veja abaixo).
+O agendamento do próprio GitHub (`schedule`) atrasava as execuções em até 17 horas, e uma execução atrasada coletava a edição do dia errado. Por isso, o Cron Trigger do Worker chama a API do GitHub (`workflow_dispatch`) no horário certo e informa a data da edição e o tipo de execução (`regular` ou `backstop`). Edições extras publicadas depois das 11h05 ficam fora do clipping. Para incluí-las, rode o workflow à mão (veja abaixo).
 
 Cada execução, com os scripts de `scripts/`:
 
@@ -78,8 +78,23 @@ Se um clipping manual citar um ato de fora do MDS publicado depois de 12/11/2026
 2. Em **Settings → Pages**, escolha **GitHub Actions** em **Source**.
 3. Em **Settings → Secrets and variables → Actions**, crie os secrets `INLABS_EMAIL` e `INLABS_PASSWORD` com uma conta do [INLABS](https://inlabs.in.gov.br/), usada quando o site do DOU falha. Sem eles, a coleta depende só do portal.
 4. Em **Actions → Clipping diário → Run workflow**, rode o workflow uma vez para testar. O campo de data aceita `DD-MM-AAAA`; vazio, usa a data de hoje.
+5. Configure o disparo diário, descrito em “Disparo pela Cloudflare”.
 
-O GitHub desativa execuções agendadas depois de 60 dias sem atividade no repositório. Os commits diários dos clippings mantêm o repositório ativo.
+## Disparo pela Cloudflare
+
+O Worker de `worker/` só dispara o workflow; a coleta e a publicação continuam no GitHub Actions. Os horários ficam em `worker/wrangler.toml`, em UTC.
+
+1. No GitHub, crie um token *fine-grained* com acesso só a este repositório e a permissão **Actions: Read and write**. Como o repositório é da organização `redesuas-codigoaberto`, a organização pode precisar aprovar o token.
+2. Na pasta `worker/`, com a [Wrangler](https://developers.cloudflare.com/workers/wrangler/) logada na conta da Cloudflare (`npx wrangler login`), grave o token e publique o Worker:
+
+   ```bash
+   npx wrangler secret put GITHUB_ACTIONS_TOKEN
+   npx wrangler deploy
+   ```
+
+3. Anote aqui a data de expiração do token e quem o criou, porque o token pertence a uma conta pessoal.
+
+Se o token expirar ou for revogado, o workflow não roda e nenhuma issue é aberta: a falha aparece só nos logs do Worker, no painel da Cloudflare. Quando os clippings pararem de chegar, confira os logs e, se preciso, crie outro token e repita o passo 2 (só o `secret put`).
 
 ## Executar localmente
 

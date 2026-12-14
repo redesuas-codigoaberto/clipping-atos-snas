@@ -1,0 +1,15 @@
+name = "clipping-atos-snas-dispatch"
+main = "dispatch.mjs"
+compatibility_date = "2026-12-14"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# Times are UTC: 08:05 and 11:05 in Brasília. Keep them in sync with RUNS in dispatch.mjs.
+crons = ["5 11 * * *", "5 14 * * *"]
+
+[vars]
+GITHUB_REPO = "redesuas-codigoaberto/clipping-atos-snas"
+
+[observability]
+enabled = true
